@@ -2,7 +2,6 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { mkdir } from 'node:fs/promises';
 import sharp from 'sharp';
-import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
 const IMMICH_URL = (import.meta.env.IMMICH_URL ?? process.env.IMMICH_URL ?? '').trim().replace(/\/+$/, '');
