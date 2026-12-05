@@ -4,9 +4,10 @@ import { mkdir } from 'node:fs/promises';
 import sharp from 'sharp';
 import { fileURLToPath } from 'node:url';
 
-const IMMICH_URL = import.meta.env.IMMICH_URL ?? process.env.IMMICH_URL;
-const API_KEY = import.meta.env.IMMICH_API_KEY ?? process.env.IMMICH_API_KEY;
-const ALBUM_ID = import.meta.env.IMMICH_ALBUM_ID ?? process.env.IMMICH_ALBUM_ID;
+const IMMICH_URL = (import.meta.env.IMMICH_URL ?? process.env.IMMICH_URL ?? '').trim().replace(/\/+$/, '');
+const API_KEY = (import.meta.env.IMMICH_API_KEY ?? process.env.IMMICH_API_KEY ?? '').trim();
+const ALBUM_ID = (import.meta.env.IMMICH_ALBUM_ID ?? process.env.IMMICH_ALBUM_ID ?? '').trim().replace(/^["']|["']$/g, '');
+
 
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -53,8 +54,8 @@ if (IMMICH_URL && API_KEY && ALBUM_ID) {
     const searchData = await searchRes.json();
     rawAssets = searchData.assets?.items ?? [];
     console.log(`[Immich] Loaded ${rawAssets.length} photos from search/metadata`);
-  } else {
-    console.warn(`[Immich] Search failed: ${searchRes.status} ${searchRes.statusText}`);
+    } else {
+    console.warn(`[Immich] Search failed: ${searchRes.status} ${searchRes.statusText}`, await searchRes.text());
   }
 }
 
