@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [ main ]
+    branches: [ astro-rebuild ]
   workflow_dispatch:
 
 permissions:
@@ -16,6 +16,10 @@ jobs:
     steps:
       - name: Checkout your repository using git
         uses: actions/checkout@v4
+      - name: Download latest resume PDF
+        run: |
+          mkdir -p public/files
+          curl -L -o public/files/resume.pdf https://github.com/mrjacobs55/resume/releases/download/latest/Mitchell-Jacobs.pdf
       - name: Install, build, and upload your site
         uses: withastro/action@v3
 
