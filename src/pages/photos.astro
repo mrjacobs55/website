@@ -3,6 +3,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import { mkdir } from 'node:fs/promises';
 import sharp from 'sharp';
 import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 const IMMICH_URL = (import.meta.env.IMMICH_URL ?? process.env.IMMICH_URL ?? '').trim().replace(/\/+$/, '');
 const API_KEY = (import.meta.env.IMMICH_API_KEY ?? process.env.IMMICH_API_KEY ?? '').trim();
@@ -60,9 +61,10 @@ if (IMMICH_URL && API_KEY && ALBUM_ID) {
 }
 
 // 2. Write to dist/photos-cache/ during production builds, public/photos-cache/ in dev
-const targetRelDir = import.meta.env.PROD ? '../../dist/photos-cache/' : '../../public/photos-cache/';
-const cacheDir = fileURLToPath(new URL(targetRelDir, import.meta.url));
+const subDir = import.meta.env.PROD ? 'dist/photos-cache' : 'public/photos-cache';
+const cacheDir = join(process.cwd(), subDir);
 await mkdir(cacheDir, { recursive: true });
+
 
 
 const parsedPhotos = await Promise.all(
@@ -78,9 +80,10 @@ const parsedPhotos = await Promise.all(
     const fullFilename = `${asset.id}-full.webp`;
 
     await Promise.all([
-      sharp(rawBuf).rotate().resize({ width: 600, withoutEnlargement: true }).webp({ quality: 80 }).toFile(`${cacheDir}/${thumbFilename}`),
-      sharp(rawBuf).rotate().resize({ width: 1800, withoutEnlargement: true }).webp({ quality: 90 }).toFile(`${cacheDir}/${fullFilename}`),
+      sharp(rawBuf).rotate().resize({ width: 600, withoutEnlargement: true }).webp({ quality: 80 }).toFile(join(cacheDir, thumbFilename)),
+      sharp(rawBuf).rotate().resize({ width: 1800, withoutEnlargement: true }).webp({ quality: 90 }).toFile(join(cacheDir, fullFilename)),
     ]);
+
 
 
     const isoDate = (asset.localDateTime ?? asset.fileCreatedAt ?? '').slice(0, 10);
