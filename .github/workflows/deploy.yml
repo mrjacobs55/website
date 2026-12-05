@@ -22,6 +22,8 @@ jobs:
           curl -L -o public/files/resume.pdf https://github.com/mrjacobs55/resume/releases/download/latest/Mitchell-Jacobs.pdf
       - name: Install, build, and upload your site
         uses: withastro/action@v3
+        with:
+          node-version: 24
 
   deploy:
     needs: build
