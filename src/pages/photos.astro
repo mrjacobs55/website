@@ -18,6 +18,13 @@ function formatDisplayDate(iso: string) {
 
 // 1. Fetch album assets via POST /api/search/metadata
 let rawAssets: any[] = [];
+
+console.log('[Immich] Env check:', {
+  hasUrl: Boolean(IMMICH_URL),
+  hasKey: Boolean(API_KEY),
+  hasAlbum: Boolean(ALBUM_ID),
+});
+
 if (IMMICH_URL && API_KEY && ALBUM_ID) {
   const authHeaders = {
     'x-api-key': API_KEY,
