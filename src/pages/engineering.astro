@@ -1,0 +1,28 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { getCollection, render } from 'astro:content';
+
+const projects = await getCollection('engineering');
+const rendered = await Promise.all(
+  projects.map(async (project) => ({
+    project,
+    Content: (await render(project)).Content,
+  }))
+);
+---
+
+<BaseLayout title="Engineering">
+  <h1>Engineering & Communications</h1>
+  <p>Selected work in wireless communications, embedded systems, and custom PCB design.</p>
+
+  {rendered.map(({ project, Content }) => (
+    <article class="card" style="margin-bottom: 1.5rem;">
+      <h2>{project.data.title}</h2>
+      <div class="meta">{project.data.date}</div>
+      <Content />
+      <div class="tags">
+        {project.data.tags.map((tag) => <span class="tag">{tag}</span>)}
+      </div>
+    </article>
+  ))}
+</BaseLayout>

@@ -1,0 +1,28 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { getCollection, render } from 'astro:content';
+
+const shows = await getCollection('audio');
+const rendered = await Promise.all(
+  shows.map(async (show) => ({
+    show,
+    Content: (await render(show)).Content,
+  }))
+);
+---
+
+<BaseLayout title="Theatrical Audio">
+  <h1>Theatrical Audio & Production</h1>
+  <p>Sound design, RF coordination, live mixing, and theatrical production credits.</p>
+
+  {rendered.map(({ show, Content }) => (
+    <article class="card" style="margin-bottom: 1.5rem;">
+      <h2>{show.data.title}</h2>
+      <div class="meta">{show.data.role} · {show.data.date}</div>
+      <Content />
+      <div class="tags">
+        {show.data.tags.map((tag) => <span class="tag">{tag}</span>)}
+      </div>
+    </article>
+  ))}
+</BaseLayout>
