@@ -4,9 +4,9 @@ import { mkdir } from 'node:fs/promises';
 import sharp from 'sharp';
 import { fileURLToPath } from 'node:url';
 
-const IMMICH_URL = import.meta.env.IMMICH_URL;
-const API_KEY = import.meta.env.IMMICH_API_KEY;
-const ALBUM_ID = import.meta.env.IMMICH_ALBUM_ID;
+const IMMICH_URL = import.meta.env.IMMICH_URL ?? process.env.IMMICH_URL;
+const API_KEY = import.meta.env.IMMICH_API_KEY ?? process.env.IMMICH_API_KEY;
+const ALBUM_ID = import.meta.env.IMMICH_ALBUM_ID ?? process.env.IMMICH_ALBUM_ID;
 
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
