@@ -10,6 +10,11 @@ permissions:
   pages: write
   id-token: write
 
+env:
+  IMMICH_URL: ${{ secrets.IMMICH_URL }}
+  IMMICH_API_KEY: ${{ secrets.IMMICH_API_KEY }}
+  IMMICH_ALBUM_ID: ${{ secrets.IMMICH_ALBUM_ID }}
+
 jobs:
   build:
     runs-on: ubuntu-latest

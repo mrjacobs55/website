@@ -3,6 +3,7 @@ dist/
 
 # Generated Astro types & cache
 .astro/
+public/photos-cache/*
 
 # Dependencies (installed automatically during build)
 node_modules/

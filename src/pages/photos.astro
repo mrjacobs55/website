@@ -1,62 +1,221 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { Image } from 'astro:assets';
+import { mkdir } from 'node:fs/promises';
+import sharp from 'sharp';
+import { fileURLToPath } from 'node:url';
 
-const imageModules = import.meta.glob<{ default: ImageMetadata }>(
-  '/src/assets/photos/*.{jpeg,jpg,png,webp}',
-  { eager: true }
+const IMMICH_URL = import.meta.env.IMMICH_URL;
+const API_KEY = import.meta.env.IMMICH_API_KEY;
+const ALBUM_ID = import.meta.env.IMMICH_ALBUM_ID;
+
+const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatDisplayDate(iso: string) {
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y) return '';
+  return [m ? monthNames[m - 1] : null, d || null, y].filter(Boolean).join(' ');
+}
+
+// 1. Fetch album assets via POST /api/search/metadata
+let rawAssets: any[] = [];
+if (IMMICH_URL && API_KEY && ALBUM_ID) {
+  const authHeaders = {
+    'x-api-key': API_KEY,
+    'Content-Type': 'application/json',
+  };
+
+  const infoRes = await fetch(`${IMMICH_URL}/api/albums/${ALBUM_ID}?withoutAssets=true`, {
+    headers: authHeaders,
+  });
+  if (infoRes.ok) {
+    const info = await infoRes.json();
+    console.log(`[Immich] Album "${info.albumName}" reports assetCount=${info.assetCount}`);
+  }
+
+  const searchRes = await fetch(`${IMMICH_URL}/api/search/metadata`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({
+      albumIds: [ALBUM_ID],
+      type: 'IMAGE',
+      size: 1000,
+    }),
+  });
+
+  if (searchRes.ok) {
+    const searchData = await searchRes.json();
+    rawAssets = searchData.assets?.items ?? [];
+    console.log(`[Immich] Loaded ${rawAssets.length} photos from search/metadata`);
+  } else {
+    console.warn(`[Immich] Search failed: ${searchRes.status} ${searchRes.statusText}`);
+  }
+}
+
+// 2. Write to dist/photos-cache/ during production builds, public/photos-cache/ in dev
+const targetRelDir = import.meta.env.PROD ? '../../dist/photos-cache/' : '../../public/photos-cache/';
+const cacheDir = fileURLToPath(new URL(targetRelDir, import.meta.url));
+await mkdir(cacheDir, { recursive: true });
+
+
+const parsedPhotos = await Promise.all(
+  rawAssets.map(async (asset) => {
+    const previewUrl = `${IMMICH_URL}/api/assets/${asset.id}/thumbnail?size=preview`;
+    const thumbRes = await fetch(previewUrl, { headers: { 'x-api-key': API_KEY } });
+    if (!thumbRes.ok) {
+      throw new Error(`Thumbnail fetch failed for ${asset.id}: ${thumbRes.status}`);
+    }
+
+    const rawBuf = Buffer.from(await thumbRes.arrayBuffer());
+    const thumbFilename = `${asset.id}-thumb.webp`;
+    const fullFilename = `${asset.id}-full.webp`;
+
+    await Promise.all([
+      sharp(rawBuf).rotate().resize({ width: 600, withoutEnlargement: true }).webp({ quality: 80 }).toFile(`${cacheDir}/${thumbFilename}`),
+      sharp(rawBuf).rotate().resize({ width: 1800, withoutEnlargement: true }).webp({ quality: 90 }).toFile(`${cacheDir}/${fullFilename}`),
+    ]);
+
+
+    const isoDate = (asset.localDateTime ?? asset.fileCreatedAt ?? '').slice(0, 10);
+    const year = isoDate ? isoDate.slice(0, 4) : 'Undated';
+    const label =
+      asset.exifInfo?.description?.trim() ||
+      asset.originalFileName?.replace(/\.[^/.]+$/, '').replace(/[-_]+/g, ' ').trim() ||
+      'Untitled';
+
+    return {
+      thumbSrc: `/photos-cache/${thumbFilename}`,
+      fullSrc: `/photos-cache/${fullFilename}`,
+      label,
+      year,
+      sortKey: isoDate || `0000-00-00-${asset.id}`,
+      displayDate: isoDate ? formatDisplayDate(isoDate) : '',
+      index: 0,
+    };
+  })
 );
-const photos = Object.entries(imageModules);
+
+
+const photos = parsedPhotos
+  .sort((a, b) => b.sortKey.localeCompare(a.sortKey))
+  .map((photo, index) => ({ ...photo, index }));
+
+const years = [...new Set(photos.map((p) => p.year))];
+const grouped = years.map((year) => ({
+  year,
+  items: photos.filter((p) => p.year === year),
+}));
 ---
 
-<BaseLayout title="Photography">
-  <h1>Photography</h1>
-  <p>Instant film shots. Drop new scans into <code>src/assets/photos/</code> to publish.</p>
+<BaseLayout title="Photos">
+  <h1>Photos</h1>
+  <p>A chronological archive of instant film, theater production, and everyday frames.</p>
 
-  <div class="polaroid-grid">
-    {photos.map(([path, mod]) => {
-      const label = path.split('/').pop()?.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ') ?? 'Polaroid';
-      return (
-        <figure class="polaroid-frame">
-          <Image src={mod.default} alt={label} width={600} />
-          <figcaption>{label}</figcaption>
-        </figure>
-      );
-    })}
+  <div class="timeline">
+    {grouped.map((group) => (
+      <section class="timeline-year">
+        <div class="year-marker">
+          <span class="dot"></span>
+          <h2>{group.year}</h2>
+        </div>
+
+        <div class="year-grid">
+          {group.items.map((photo) => (
+            <button
+              type="button"
+              class="photo-card"
+              data-index={photo.index}
+              data-full={photo.fullSrc}
+              data-title={photo.label}
+              data-date={photo.displayDate}
+              aria-label={`View ${photo.label}`}
+            >
+              <div class="img-wrap">
+                <img src={photo.thumbSrc} alt={photo.label} loading="lazy" />
+              </div>
+              <div class="photo-meta">
+                <span class="photo-title">{photo.label}</span>
+                {photo.displayDate && <span class="photo-date">{photo.displayDate}</span>}
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>
+    ))}
   </div>
 
+  <!-- Full-screen Lightbox Viewer -->
+  <dialog id="lightbox" aria-label="Image viewer">
+    <div class="lb-container">
+      <button type="button" id="lb-close" aria-label="Close">×</button>
+      <button type="button" id="lb-prev" aria-label="Previous image">‹</button>
+      <figure class="lb-figure">
+        <img id="lb-img" src="" alt="" />
+        <figcaption id="lb-caption"></figcaption>
+      </figure>
+      <button type="button" id="lb-next" aria-label="Next image">›</button>
+    </div>
+  </dialog>
+
+  <script>
+    const dialog = document.getElementById('lightbox') as HTMLDialogElement;
+    const lbImg = document.getElementById('lb-img') as HTMLImageElement;
+    const lbCaption = document.getElementById('lb-caption') as HTMLElement;
+    const cards = Array.from(document.querySelectorAll<HTMLButtonElement>('.photo-card'))
+      .sort((a, b) => Number(a.dataset.index) - Number(b.dataset.index));
+
+    let currentIndex = 0;
+
+    function showImage(index: number) {
+      if (cards.length === 0) return;
+      currentIndex = (index + cards.length) % cards.length;
+      const target = cards[currentIndex];
+      const dateStr = target.dataset.date ? ` · ${target.dataset.date}` : '';
+      lbImg.src = target.dataset.full || '';
+      lbImg.alt = target.dataset.title || '';
+      lbCaption.textContent = `${target.dataset.title}${dateStr} (${currentIndex + 1} / ${cards.length})`;
+      if (!dialog.open) dialog.showModal();
+    }
+
+    cards.forEach((btn) => {
+      btn.addEventListener('click', () => showImage(Number(btn.dataset.index)));
+    });
+
+    document.getElementById('lb-close')?.addEventListener('click', () => dialog.close());
+    document.getElementById('lb-prev')?.addEventListener('click', () => showImage(currentIndex - 1));
+    document.getElementById('lb-next')?.addEventListener('click', () => showImage(currentIndex + 1));
+
+    dialog?.addEventListener('click', (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (!dialog.open) return;
+      if (e.key === 'ArrowRight') showImage(currentIndex + 1);
+      if (e.key === 'ArrowLeft') showImage(currentIndex - 1);
+    });
+  </script>
+
   <style>
-    .polaroid-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-      gap: 1.5rem;
-      margin-top: 1.5rem;
-    }
-
-    .polaroid-frame {
-      margin: 0;
-      background: #ffffff;
-      color: #18181b;
-      padding: 0.75rem 0.75rem 1.75rem 0.75rem;
-      border-radius: 4px;
-      border: 1px solid var(--border);
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
-    }
-
-    .polaroid-frame img {
-      width: 100%;
-      height: auto;
-      display: block;
-      aspect-ratio: 1 / 1;
-      object-fit: cover;
-    }
-
-    .polaroid-frame figcaption {
-      margin-top: 0.65rem;
-      font-size: 0.85rem;
-      text-align: center;
-      color: #52525b;
-      text-transform: capitalize;
-    }
+    .timeline { position: relative; margin-top: 2rem; padding-left: 1.5rem; border-left: 2px solid var(--border); }
+    .timeline-year { margin-bottom: 3rem; position: relative; }
+    .year-marker { display: flex; align-items: center; margin-bottom: 1.25rem; }
+    .year-marker .dot { position: absolute; left: -1.92rem; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg); }
+    .year-marker h2 { margin: 0; border: none; padding: 0; font-size: 1.4rem; }
+    .year-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 1rem; }
+    .photo-card { display: flex; flex-direction: column; text-align: left; padding: 0; background: var(--card-bg); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; cursor: pointer; color: var(--text); transition: transform 0.15s ease, border-color 0.15s ease; }
+    .photo-card:hover { transform: translateY(-2px); border-color: var(--accent); }
+    .img-wrap { width: 100%; aspect-ratio: 1 / 1; overflow: hidden; }
+    .img-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .photo-meta { padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.15rem; }
+    .photo-title { font-size: 0.88rem; font-weight: 500; text-transform: capitalize; }
+    .photo-date { font-size: 0.75rem; color: var(--muted); }
+    dialog#lightbox { border: none; background: rgba(10, 10, 12, 0.95); color: #f4f4f5; width: 100vw; height: 100vh; max-width: 100vw; max-height: 100vh; padding: 0; margin: 0; }
+    dialog#lightbox::backdrop { background: rgba(10, 10, 12, 0.95); }
+    .lb-container { display: flex; align-items: center; justify-content: space-between; height: 100%; padding: 1rem; position: relative; }
+    .lb-figure { margin: 0 auto; display: flex; flex-direction: column; align-items: center; max-width: 85vw; max-height: 90vh; }
+    .lb-figure img { max-width: 100%; max-height: 80vh; object-fit: contain; }
+    .lb-figure figcaption { margin-top: 0.75rem; font-size: 0.9rem; color: #a1a1aa; text-transform: capitalize; }
+    #lb-close, #lb-prev, #lb-next { background: none; border: none; color: #e4e4e7; font-size: 2.25rem; cursor: pointer; padding: 0.5rem 1rem; }
+    #lb-close { position: absolute; top: 0.75rem; right: 1rem; }
   </style>
 </BaseLayout>
