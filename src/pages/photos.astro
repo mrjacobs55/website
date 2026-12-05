@@ -3,15 +3,15 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import { Image } from 'astro:assets';
 
 const imageModules = import.meta.glob<{ default: ImageMetadata }>(
-  '/src/assets/polaroids/*.{jpeg,jpg,png,webp}',
+  '/src/assets/photos/*.{jpeg,jpg,png,webp}',
   { eager: true }
 );
 const photos = Object.entries(imageModules);
 ---
 
-<BaseLayout title="Polaroids">
-  <h1>Polaroids</h1>
-  <p>Instant film shots. Drop new scans into <code>src/assets/polaroids/</code> to publish.</p>
+<BaseLayout title="Photography">
+  <h1>Photography</h1>
+  <p>Instant film shots. Drop new scans into <code>src/assets/photos/</code> to publish.</p>
 
   <div class="polaroid-grid">
     {photos.map(([path, mod]) => {
