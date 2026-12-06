@@ -8,7 +8,6 @@ const IMMICH_URL = (import.meta.env.IMMICH_URL ?? process.env.IMMICH_URL ?? '').
 const API_KEY = (import.meta.env.IMMICH_API_KEY ?? process.env.IMMICH_API_KEY ?? '').trim();
 const ALBUM_ID = (import.meta.env.IMMICH_ALBUM_ID ?? process.env.IMMICH_ALBUM_ID ?? '').trim().replace(/^["']|["']$/g, '');
 
-
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function formatDisplayDate(iso: string) {
@@ -20,25 +19,11 @@ function formatDisplayDate(iso: string) {
 // 1. Fetch album assets via POST /api/search/metadata
 let rawAssets: any[] = [];
 
-console.log('[Immich] Env check:', {
-  hasUrl: Boolean(IMMICH_URL),
-  hasKey: Boolean(API_KEY),
-  hasAlbum: Boolean(ALBUM_ID),
-});
-
 if (IMMICH_URL && API_KEY && ALBUM_ID) {
   const authHeaders = {
     'x-api-key': API_KEY,
     'Content-Type': 'application/json',
   };
-
-  const infoRes = await fetch(`${IMMICH_URL}/api/albums/${ALBUM_ID}?withoutAssets=true`, {
-    headers: authHeaders,
-  });
-  if (infoRes.ok) {
-    const info = await infoRes.json();
-    console.log(`[Immich] Album "${info.albumName}" reports assetCount=${info.assetCount}`);
-  }
 
   const searchRes = await fetch(`${IMMICH_URL}/api/search/metadata`, {
     method: 'POST',
@@ -46,6 +31,7 @@ if (IMMICH_URL && API_KEY && ALBUM_ID) {
     body: JSON.stringify({
       albumIds: [ALBUM_ID],
       type: 'IMAGE',
+      withExif: true,
       size: 1000,
     }),
   });
@@ -53,8 +39,7 @@ if (IMMICH_URL && API_KEY && ALBUM_ID) {
   if (searchRes.ok) {
     const searchData = await searchRes.json();
     rawAssets = searchData.assets?.items ?? [];
-    console.log(`[Immich] Loaded ${rawAssets.length} photos from search/metadata`);
-    } else {
+  } else {
     console.warn(`[Immich] Search failed: ${searchRes.status} ${searchRes.statusText}`, await searchRes.text());
   }
 }
@@ -63,8 +48,6 @@ if (IMMICH_URL && API_KEY && ALBUM_ID) {
 const subDir = import.meta.env.PROD ? 'dist/photos-cache' : 'public/photos-cache';
 const cacheDir = join(process.cwd(), subDir);
 await mkdir(cacheDir, { recursive: true });
-
-
 
 const parsedPhotos = await Promise.all(
   rawAssets.map(async (asset) => {
@@ -83,14 +66,32 @@ const parsedPhotos = await Promise.all(
       sharp(rawBuf).rotate().resize({ width: 1800, withoutEnlargement: true }).webp({ quality: 90 }).toFile(join(cacheDir, fullFilename)),
     ]);
 
-
-
     const isoDate = (asset.localDateTime ?? asset.fileCreatedAt ?? '').slice(0, 10);
     const year = isoDate ? isoDate.slice(0, 4) : 'Undated';
-    const label =
-      asset.exifInfo?.description?.trim() ||
-      asset.originalFileName?.replace(/\.[^/.]+$/, '').replace(/[-_]+/g, ' ').trim() ||
-      'Untitled';
+    const exif = asset.exifInfo ?? {};
+
+    // Clean up redundant make/model prefixes (e.g., "Canon Canon EOS R6" -> "Canon EOS R6")
+    const make = (exif.make ?? '').trim();
+    const model = (exif.model ?? '').trim();
+    const camera =
+      make && model && model.toLowerCase().startsWith(make.toLowerCase())
+        ? model
+        : [make, model].filter(Boolean).join(' ');
+
+    let lens = (exif.lensModel ?? '').trim();
+    // Strip redundant phone/camera model prefix from lensModel (e.g. "iPhone 15 Pro back triple camera 6.765mm f/1.78" -> "6.765mm f/1.78")
+    if (camera && lens.toLowerCase().startsWith(camera.toLowerCase())) {
+      lens = lens.slice(camera.length).trim();
+    }
+    if (model && lens.toLowerCase().startsWith(model.toLowerCase())) {
+      lens = lens.slice(model.length).trim();
+    }
+    lens = lens.replace(/^(back|front)\s+(dual|triple|quad)?\s*camera\s*/i, '').trim();
+
+    const gearLabel = [camera, lens].filter(Boolean).join(' · ');
+
+    // Priority: 1) Manual Immich description -> 2) Camera · Lens -> 3) Blank
+    const label = exif.description?.trim() || gearLabel || '';
 
     return {
       thumbSrc: `/photos-cache/${thumbFilename}`,
@@ -103,7 +104,6 @@ const parsedPhotos = await Promise.all(
     };
   })
 );
-
 
 const photos = parsedPhotos
   .sort((a, b) => b.sortKey.localeCompare(a.sortKey))
@@ -118,7 +118,7 @@ const grouped = years.map((year) => ({
 
 <BaseLayout title="Photos">
   <h1>Photos</h1>
-  <p>A chronological archive of instant film, theater production, and everyday frames.</p>
+  <p>A mix of photos taken digitally and on film (mostly digital) of my adventures and projects</p>
 
   <div class="timeline">
     {grouped.map((group) => (
@@ -137,15 +137,17 @@ const grouped = years.map((year) => ({
               data-full={photo.fullSrc}
               data-title={photo.label}
               data-date={photo.displayDate}
-              aria-label={`View ${photo.label}`}
+              aria-label={`View ${photo.label || photo.displayDate || 'photo'}`}
             >
               <div class="img-wrap">
-                <img src={photo.thumbSrc} alt={photo.label} loading="lazy" />
+                <img src={photo.thumbSrc} alt={photo.label || photo.displayDate || 'Photo'} loading="lazy" />
               </div>
-              <div class="photo-meta">
-                <span class="photo-title">{photo.label}</span>
-                {photo.displayDate && <span class="photo-date">{photo.displayDate}</span>}
-              </div>
+              {(photo.label || photo.displayDate) && (
+                <div class="photo-meta">
+                  {photo.label && <span class="photo-title">{photo.label}</span>}
+                  {photo.displayDate && <span class="photo-date">{photo.displayDate}</span>}
+                </div>
+              )}
             </button>
           ))}
         </div>
@@ -179,10 +181,11 @@ const grouped = years.map((year) => ({
       if (cards.length === 0) return;
       currentIndex = (index + cards.length) % cards.length;
       const target = cards[currentIndex];
-      const dateStr = target.dataset.date ? ` · ${target.dataset.date}` : '';
+      const parts = [target.dataset.title, target.dataset.date].filter(Boolean);
+      const metaText = parts.length > 0 ? `${parts.join(' · ')} ` : '';
       lbImg.src = target.dataset.full || '';
-      lbImg.alt = target.dataset.title || '';
-      lbCaption.textContent = `${target.dataset.title}${dateStr} (${currentIndex + 1} / ${cards.length})`;
+      lbImg.alt = target.dataset.title || target.dataset.date || 'Photo';
+      lbCaption.textContent = `${metaText}(${currentIndex + 1} / ${cards.length})`;
       if (!dialog.open) dialog.showModal();
     }
 
@@ -217,14 +220,14 @@ const grouped = years.map((year) => ({
     .img-wrap { width: 100%; aspect-ratio: 1 / 1; overflow: hidden; }
     .img-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .photo-meta { padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.15rem; }
-    .photo-title { font-size: 0.88rem; font-weight: 500; text-transform: capitalize; }
+    .photo-title { font-size: 0.88rem; font-weight: 500; }
     .photo-date { font-size: 0.75rem; color: var(--muted); }
     dialog#lightbox { border: none; background: rgba(10, 10, 12, 0.95); color: #f4f4f5; width: 100vw; height: 100vh; max-width: 100vw; max-height: 100vh; padding: 0; margin: 0; }
     dialog#lightbox::backdrop { background: rgba(10, 10, 12, 0.95); }
     .lb-container { display: flex; align-items: center; justify-content: space-between; height: 100%; padding: 1rem; position: relative; }
     .lb-figure { margin: 0 auto; display: flex; flex-direction: column; align-items: center; max-width: 85vw; max-height: 90vh; }
     .lb-figure img { max-width: 100%; max-height: 80vh; object-fit: contain; }
-    .lb-figure figcaption { margin-top: 0.75rem; font-size: 0.9rem; color: #a1a1aa; text-transform: capitalize; }
+    .lb-figure figcaption { margin-top: 0.75rem; font-size: 0.9rem; color: #a1a1aa; }
     #lb-close, #lb-prev, #lb-next { background: none; border: none; color: #e4e4e7; font-size: 2.25rem; cursor: pointer; padding: 0.5rem 1rem; }
     #lb-close { position: absolute; top: 0.75rem; right: 1rem; }
   </style>
