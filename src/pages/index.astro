@@ -13,41 +13,13 @@ const featuredAudio = (await getCollection('audio')).filter((p) => p.data.featur
       Electrical and Computer Engineering graduate (WPI) specializing in communications systems,
       embedded hardware, and PCB design. Outside of RF and networking engineering, I design and
       produce theatrical audio and shoot photos.
+      </p>
+      <p> 
+      Pardon the dust as I am in the middle of a rebuild, in the meantime take a look at the <a href="/photos">timeline</a> for some photos.
     </p>
     <p>
       <a href="/files/resume.pdf">Resume (PDF)</a> ·
       <a href="mailto:mitchell@mrjmail.com">Get in touch</a>
     </p>
-  </section>
-
-  <section>
-    <h2>Featured Engineering</h2>
-    <div class="grid">
-      {featuredEng.map((project) => (
-        <article class="card">
-          <h3>{project.data.title}</h3>
-          <div class="meta">{project.data.date}</div>
-          <p>{project.data.summary}</p>
-          <div class="tags">
-            {project.data.tags.map((tag) => <span class="tag">{tag}</span>)}
-          </div>
-        </article>
-      ))}
-    </div>
-    <p><a href="/engineering">View all engineering projects →</a></p>
-  </section>
-
-  <section>
-    <h2>Featured Theatrical Audio</h2>
-    <div class="grid">
-      {featuredAudio.map((show) => (
-        <article class="card">
-          <h3>{show.data.title}</h3>
-          <div class="meta">{show.data.role} · {show.data.date}</div>
-          <p>{show.data.summary}</p>
-        </article>
-      ))}
-    </div>
-    <p><a href="/audio">View all audio & production work →</a></p>
   </section>
 </BaseLayout>
